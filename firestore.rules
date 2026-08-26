@@ -1,0 +1,72 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: users/{userId}/quests/{questId}
+    // Fields:
+    //   - text: string (required, max 500 chars)
+    //   - category: string (required, one of: Adventure, Social, Personal, Creative, Nature, Random)
+    //   - section: string (required, one of: "free", "money")
+    //   - difficulty: number (required, 1-5)
+    //   - fear: number (required, 1-5)
+    //   - storyValue: number (required, 1-5)
+    //   - cost: string (required, one of: "Free", "₦", "₦₦", "₦₦₦")
+    //   - status: string (required, one of: "not_started", "planned", "completed")
+    //   - dateCompleted: string or null (nullable, ISO date or null)
+    //   - note: string (optional, max 5000 chars)
+    //   - createdAt: timestamp (required)
+    //
+    // ===============================================================
+
+    // Helper Functions
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isValidRating(val) {
+      return val is int && val >= 1 && val <= 5;
+    }
+
+    function isValidQuest(data) {
+      let validCategories = ['Adventure', 'Social', 'Personal', 'Creative', 'Nature', 'Random'];
+      let validSections = ['free', 'money'];
+      let validCosts = ['Free', '₦', '₦₦', '₦₦₦'];
+      let validStatuses = ['not_started', 'planned', 'completed'];
+      let allowedFields = ['text', 'category', 'section', 'difficulty', 'fear', 'storyValue', 'cost', 'status', 'dateCompleted', 'note', 'createdAt'];
+
+      return data.keys().hasOnly(allowedFields) &&
+             data.keys().hasAll(['text', 'category', 'section', 'difficulty', 'fear', 'storyValue', 'cost', 'status', 'createdAt']) &&
+             data.text is string && data.text.size() > 0 && data.text.size() <= 500 &&
+             data.category is string && data.category in validCategories &&
+             data.section is string && data.section in validSections &&
+             isValidRating(data.difficulty) &&
+             isValidRating(data.fear) &&
+             isValidRating(data.storyValue) &&
+             data.cost is string && data.cost in validCosts &&
+             data.status is string && data.status in validStatuses &&
+             (data.note is string && data.note.size() <= 5000 || !('note' in data.keys())) &&
+             (data.dateCompleted is string || data.dateCompleted == null || !('dateCompleted' in data.keys()));
+    }
+
+    // Default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // User's quests
+    match /users/{userId}/quests/{questId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) && isValidQuest(request.resource.data);
+      allow update: if isOwner(userId) && isValidQuest(request.resource.data);
+      allow delete: if isOwner(userId);
+    }
+  }
+}
